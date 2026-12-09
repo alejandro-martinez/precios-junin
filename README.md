@@ -55,7 +55,8 @@ La Anónima (2) y ChangoMás (1).
 }
 ```
 
-Cada fila de `p` es `[índice de sucursal, precio de lista, precio promo1, índice de leyenda promo1, precio promo2, índice de leyenda promo2]`.
+`a` (opcional) tiene las otras descripciones con que otras cadenas informan
+el mismo código; `d` es la más larga. Cada fila de `p` es `[índice de sucursal, precio de lista, precio promo1, índice de leyenda promo1, precio promo2, índice de leyenda promo2]`.
 
 ## Correrlo a mano
 

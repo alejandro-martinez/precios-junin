@@ -229,6 +229,11 @@ def procesar_comercio(path, nombre, sucursales, precios, comercios):
                 pid = p["id_producto"].strip()
                 k = pid if es_ean else clave[0] + ":" + pid
                 prod = precios.get(k)
+                desc = p.get("productos_descripcion", "").strip()
+                if prod is not None and desc and desc != prod["d"] and desc not in prod.setdefault("a", []):
+                    # cada cadena describe el mismo código a su manera: se guardan
+                    # todas para que la búsqueda lo encuentre por cualquiera
+                    prod["a"].append(desc)
                 if prod is None:
                     prod = precios[k] = {
                         "k": k,
@@ -295,7 +300,13 @@ def armar(sucursales, precios, comercios_hoy, previo, fecha_paquete=None):
                 sid = idx_prev[fila[0]]
                 if sid not in ids:
                     continue
-                nuevo = precios.setdefault(prod["k"], {k: prod.get(k) for k in ("k", "ean", "d", "m", "c", "u")} | {"p": []})
+                nuevo = precios.get(prod["k"])
+                if nuevo is None:
+                    nuevo = precios[prod["k"]] = {k: prod.get(k) for k in ("k", "ean", "d", "m", "c", "u")} | {"a": list(prod.get("a") or []), "p": []}
+                else:
+                    for t in [prod.get("d")] + list(prod.get("a") or []):
+                        if t and t != nuevo["d"] and t not in nuevo.setdefault("a", []):
+                            nuevo["a"].append(t)
                 nuevo["p"].append((sid, fila[1], fila[2], ley(fila[3]), fila[4], ley(fila[5])))
     todas = sorted(sucursales + arrastradas, key=lambda s: (s["cadena"].lower(), s["nombre"]))
     indice = {s["id"]: i for i, s in enumerate(todas)}
@@ -315,7 +326,13 @@ def armar(sucursales, precios, comercios_hoy, previo, fecha_paquete=None):
             ([indice[sid], lista, p1, id_ley(l1), p2, id_ley(l2)] for sid, lista, p1, l1, p2, l2 in prod["p"]),
             key=lambda f: f[0],
         )
-        productos.append({k: prod[k] for k in ("k", "ean", "d", "m", "c", "u")} | {"p": filas})
+        salida = {k: prod[k] for k in ("k", "ean", "d", "m", "c", "u")}
+        otras = sorted(set(prod.get("a") or []) - {prod["d"]})
+        if otras:
+            # la más completa como principal; las demás, aparte
+            descs = sorted([prod["d"]] + otras, key=lambda t: (-len(t), t))
+            salida["d"], salida["a"] = descs[0], descs[1:]
+        productos.append(salida | {"p": filas})
     return todas, leyendas, productos
 
 
