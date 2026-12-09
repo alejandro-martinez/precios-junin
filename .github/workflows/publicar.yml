@@ -1,0 +1,57 @@
+name: Publicar precios de Junín
+
+# SEPA sube el archivo del día a la tarde (cerca de las 16:20, hora argentina).
+# Corre a las 18:17 y repite a las 08:47 por si la corrida de la tarde falló.
+on:
+  schedule:
+    - cron: '17 21 * * *'
+    - cron: '47 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write   # mantener activo el cron (ver el último trabajo)
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Armar los precios de Junín
+        run: |
+          python3 scripts/armar.py \
+            --salida sitio/v1/junin.json \
+            --previo "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1/junin.json"
+          cp index.html sitio/
+          touch sitio/.nojekyll
+          ls -la sitio/v1
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sitio
+
+  publicar:
+    needs: armar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  seguir-activo:
+    # GitHub apaga los cron de repos públicos tras 60 días sin actividad.
+    # Volver a habilitar el workflow por la API reinicia ese plazo.
+    needs: publicar
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/publicar.yml/enable"
