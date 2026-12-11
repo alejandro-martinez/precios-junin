@@ -14,6 +14,26 @@ Gastos por Voz para comparar la lista de compras entre sucursales.
 |---|---|
 | [`v1/estado.json`](https://alejandro-martinez.github.io/precios-junin/v1/estado.json) | Fecha de los datos y sucursales incluidas |
 | [`v1/junin.json`](https://alejandro-martinez.github.io/precios-junin/v1/junin.json) | Todos los precios |
+| [`v1/cotizaciones.json`](https://alejandro-martinez.github.io/precios-junin/v1/cotizaciones.json) | Precio de los CEDEARs en pesos y del bitcoin en dólares, cada hora |
+
+## Cotizaciones
+
+Para que la app calcule cuánto valen los ahorros (CEDEARs, bitcoin), cada
+hora se arma `v1/cotizaciones.json` (`scripts/cotizaciones.py`). La app baja
+sólo ese archivo, del mismo sitio que los precios de Junín: el teléfono no
+habla con BYMA ni con ninguna casa de cambio.
+
+- **CEDEARs:** los datos abiertos de BYMA (`open.bymadata.com.ar`), con la
+  demora de 20 minutos de sus datos gratuitos. El último precio operado en
+  pesos, liquidación 24 horas; si en el día todavía no operó, el cierre
+  anterior, marcado `"cierreAnterior": true`.
+- **Bitcoin:** el último precio en dólares de Kraken; si no responde, el de
+  Bitstamp y, si tampoco, el de Coinbase. El campo `fuente` dice cuál.
+- **Si una fuente falla,** queda el valor anterior con su hora vieja, marcado
+  `"arrastrado": true`. Nada se inventa.
+
+En las corridas de cada hora los precios de Junín no se vuelven a armar: se
+publican tal como estaban. Si no se pueden bajar, esa corrida no publica nada.
 
 ## Qué sucursales entran
 

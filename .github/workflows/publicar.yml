@@ -2,10 +2,13 @@ name: Publicar precios de Junín
 
 # SEPA sube el archivo del día a la tarde (cerca de las 16:20, hora argentina).
 # Corre a las 18:17 y repite a las 08:47 por si la corrida de la tarde falló.
+# Además, cada hora (a los :23) actualiza sólo las cotizaciones (CEDEARs y
+# bitcoin) y vuelve a publicar los precios de Junín que ya estaban, sin tocarlos.
 on:
   schedule:
     - cron: '17 21 * * *'
     - cron: '47 11 * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,10 +28,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Armar los precios de Junín
+        if: github.event.schedule != '23 * * * *'
         run: |
           python3 scripts/armar.py \
             --salida sitio/v1/junin.json \
             --previo "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1/junin.json"
+      - name: Volver a publicar los precios de Junín que ya estaban
+        if: github.event.schedule == '23 * * * *'
+        run: |
+          # si no se pueden bajar, no se publica nada: el sitio queda como estaba
+          base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1"
+          mkdir -p sitio/v1
+          curl -fsS --retry 3 -o sitio/v1/junin.json "$base/junin.json"
+          curl -fsS --retry 3 -o sitio/v1/estado.json "$base/estado.json"
+          python3 -c "import json; d=json.load(open('sitio/v1/junin.json')); assert d['productos']"
+      - name: Cotizaciones (CEDEARs y bitcoin)
+        run: |
+          # si falla, siguen los precios de Junín y las cotizaciones anteriores
+          python3 scripts/cotizaciones.py \
+            --salida sitio/v1/cotizaciones.json \
+            --previo "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1/cotizaciones.json" \
+            || echo "Sin cotizaciones en esta corrida"
           cp index.html sitio/
           touch sitio/.nojekyll
           ls -la sitio/v1
