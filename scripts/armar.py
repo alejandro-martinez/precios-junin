@@ -25,6 +25,8 @@ import re
 import shutil
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -109,10 +111,41 @@ def leer_csv(texto):
     return [dict(zip(cab, [v.strip() for v in f])) for f in filas[1:] if len(f) >= 3], fecha
 
 
+# El portal a veces rechaza (403), se satura (429, 5xx) o no contesta. Se
+# reintenta esperando cada vez más; si sigue sin andar, se sale con este código
+# para que el workflow sepa que es el portal y no un error de este script.
+SIN_PORTAL = 75
+ESPERAS = [int(x) for x in os.environ.get("ARMAR_ESPERAS", "30,60,120,240").split(",") if x.strip()]
+
+
+def es_del_portal(e):
+    """Un error de red o del servidor, que puede andar en un rato."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (403, 408, 429) or e.code >= 500
+    return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+def con_reintentos(que, hacer):
+    for intento, espera in enumerate(ESPERAS + [None], start=1):
+        try:
+            return hacer()
+        except Exception as e:
+            if not es_del_portal(e):
+                raise
+            if espera is None:
+                log(f"::warning::El portal de datos no respondió ({que}): {e}")
+                raise SystemExit(SIN_PORTAL)
+            log(f"{que}: falló ({e}), reintento {intento} en {espera} s")
+            time.sleep(espera)
+
+
 def ultimo_archivo():
-    req = urllib.request.Request(API, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        datos = json.load(r)
+    def pedir():
+        req = urllib.request.Request(API, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+
+    datos = con_reintentos("lista de archivos", pedir)
     zips = [x for x in datos["result"]["resources"] if x.get("url", "").endswith(".zip")]
     if not zips:
         raise SystemExit("La API del portal no lista archivos .zip")
@@ -121,17 +154,15 @@ def ultimo_archivo():
 
 
 def bajar(url, destino):
-    for intento in range(1, 5):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=60) as r, open(destino, "wb") as f:
-                shutil.copyfileobj(r, f, 1 << 20)
-            if zipfile.is_zipfile(destino):
-                return
-            log("el archivo bajado no es un zip, reintento", intento)
-        except Exception as e:  # red inestable: reintentar
-            log("falló la descarga, reintento", intento, e)
-    raise SystemExit("No se pudo bajar " + url)
+    def pedir():
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=60) as r, open(destino, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        if not zipfile.is_zipfile(destino):
+            # una página de error en lugar del zip: es el portal, se reintenta
+            raise urllib.error.URLError("lo bajado no es un zip")
+
+    con_reintentos("descarga del archivo", pedir)
 
 
 def procesar(zip_path):

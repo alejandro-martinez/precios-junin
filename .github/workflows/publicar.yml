@@ -30,9 +30,21 @@ jobs:
       - name: Armar los precios de Junín
         if: github.event.schedule != '23 * * * *'
         run: |
-          python3 scripts/armar.py \
-            --salida sitio/v1/junin.json \
-            --previo "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1/junin.json"
+          base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/v1"
+          codigo=0
+          python3 scripts/armar.py --salida sitio/v1/junin.json --previo "$base/junin.json" || codigo=$?
+          if [ "$codigo" -eq 75 ]; then
+            # el portal de datos no respondió (rechazo, saturación o sin
+            # respuesta): quedan los precios ya publicados y siguen las
+            # cotizaciones. Si esos precios ya tienen más de 4 días, falla
+            # para que se note.
+            mkdir -p sitio/v1
+            curl -fsS --retry 3 -o sitio/v1/junin.json "$base/junin.json"
+            curl -fsS --retry 3 -o sitio/v1/estado.json "$base/estado.json"
+            python3 scripts/antiguedad.py sitio/v1/estado.json 4
+          elif [ "$codigo" -ne 0 ]; then
+            exit "$codigo"
+          fi
       - name: Volver a publicar los precios de Junín que ya estaban
         if: github.event.schedule == '23 * * * *'
         run: |
